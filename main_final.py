@@ -86,9 +86,9 @@ def main():
             print(f"    ! No supported images found in {subdir.name}")
             continue
         
-        for img_p in images:
+        for ix, img_p in enumerate(images):
                     try:
-                        print(f"--> Step 3 [Fusing]: {img_p.name}")
+                        print(f"--> Step 3 [Fusing]: {img_p.name}  ({ix+1}/{len(images)})")
                         
                         # Load image with automatic format detection
                         rgb_np = ImageLoader.load_image(str(img_p), return_format="rgb")

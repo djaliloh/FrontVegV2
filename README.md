@@ -181,7 +181,7 @@ python main_final.py \
   --input <path_to_raw_rgb_images> \
   --output <path_to_final_output_directory> \
   --sam3_ckpt <path_to_sam3.pt> \
-  --prompt <sam3_text_prompt> \
+  --sam3_prompt <sam3_text_prompt> \
   --peak_dist <integer> \
   --sigma <float> \
   --smoothed 

@@ -32,7 +32,7 @@ class Visualizer:
         # Using the global binary mask for the outlines
         binary_mask = (id_map > 0).astype(np.uint8) * 255
         contours, _ = cv2.findContours(binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        cv2.drawContours(combined, contours, -1, (255, 255, 255), 1)
+        # cv2.drawContours(combined, contours, -1, (255, 255, 255), 1)
         
         return combined
 
