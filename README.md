@@ -152,7 +152,6 @@ python -c "import frontveg; print('FrontVeg V2 installed successfully')"
 
 - We provide 1 image and its corresponding mask of each crop used in this study (Dataset). 
 - We also provide the validation set (1 image along with its corresponding mask for each crop type).
-<br>
 Find them here:<br> 
 Dataset: https://github.com/djaliloh/FrontVegV2/tree/main/frontvegv2_data
 <br>
