@@ -34,6 +34,8 @@ results
 input_data/ 
 output_data/
 output_data_old/
+resultsdir/
+rgb_data/
 
 # Jupyter
 .ipynb_checkpoints/

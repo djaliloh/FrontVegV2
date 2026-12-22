@@ -7,7 +7,7 @@ from frontveg.core.hist_processor import HistogramProcessor
 from frontveg.core.valley_processor import ValleyProcessor
 from frontveg.core.segmenter import BinarySegmenter
 from frontveg.utils.reporting import AnalysisReporter
-from frontveg.utils.image_loader import ImageLoader, convert_output_filename
+from frontveg.utils.image_loader import ImageLoader, make_output_filename
 
 class FrontVegPipeline:
     def __init__(self, config):
@@ -59,10 +59,11 @@ class FrontVegPipeline:
                 valid_images.append(img_p)
                 global_max = max(global_max, depth.max())
 
-                # Save raw depth for reference
+                # Save raw depth for reference as lossless PNG (not dependent on
+                # the input extension: writing a .jpg here would add JPEG noise).
                 depth_dir = Path(output_root) / "depth" / input_path.name
                 depth_dir.mkdir(parents=True, exist_ok=True)
-                output_filename = convert_output_filename(img_p.name, target_format="png")
+                output_filename = make_output_filename(img_p.name, ".png")
                 cv.imwrite(str(depth_dir / output_filename), depth)
                 
             except Exception as e:
@@ -82,10 +83,11 @@ class FrontVegPipeline:
                 threshold = analysis['optimal_threshold']
                 mask = BinarySegmenter.apply_threshold(clean_depth, threshold)
                 
-                # Save Mask
+                # Save Mask as lossless binary PNG so main_final.py loads the exact
+                # FrontVeg mask regardless of the input image extension.
                 out_dir = Path(output_root) / "masks" / input_path.name
                 out_dir.mkdir(parents=True, exist_ok=True)
-                output_filename = convert_output_filename(img_p.name, target_format="png")
+                output_filename = make_output_filename(img_p.name, ".png")
                 cv.imwrite(str(out_dir / output_filename), mask)
                 
                 # Optional Plotting
@@ -118,7 +120,6 @@ class FrontVegPipeline:
         if analysis and 'optimal_threshold' in analysis:
             threshold = analysis['optimal_threshold']
             # On applique le sigma pour ajuster la sensibilité
-            # (Ta logique peut varier ici selon tes recherches)
             mask = (clean_depth > threshold).astype(np.uint8) * 255
         else:
             # Fallback si l'analyse d'histogramme échoue

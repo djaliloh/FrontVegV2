@@ -314,6 +314,21 @@ def convert_output_filename(filename: str, target_format: str = "png") -> str:
     return filename
 
 
+def make_output_filename(filename: str, extension: str = ".png") -> str:
+    """
+    Build an output filename from an input filename by forcing its extension.
+
+    Unlike convert_output_filename (which keeps standard input extensions
+    such as .jpg), this always applies the requested extension. It is used for
+    masks and instance ID maps: those files must be lossless and their format
+    must not depend on the input image extension (e.g. a .jpg input must still
+    produce a .tif 16-bit instance map and .png binary masks).
+    """
+    if not extension.startswith("."):
+        extension = f".{extension}"
+    return Path(filename).with_suffix(extension).name
+
+
 def get_image_files(directory: str, supported_only: bool = True) -> list:
     """
     Get all supported image files from a directory.

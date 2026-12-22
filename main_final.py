@@ -17,7 +17,55 @@ from frontveg.models.sam3_wrapper import SAM3Predictor
 from frontveg.core.sam3_tiler import SAM3TiledInference
 from frontveg.core.post_processor import PostProcessor
 from frontveg.utils.visualization import Visualizer
-from frontveg.utils.image_loader import ImageLoader, get_image_files, convert_output_filename
+from frontveg.utils.image_loader import ImageLoader, get_image_files, make_output_filename
+
+
+def save_instance_id_map(path, id_map):
+    """
+    Save an instance ID map as a single-channel 16-bit lossless TIFF.
+
+    Why TIFF/uint16 instead of the input extension (.jpg) or uint8:
+    - JPEG treats ID values as intensities and creates intermediate IDs /
+      ringing specks around every instance boundary.
+    - uint8 wraps IDs >255 (leading to duplicate IDs for distinct leaves/fruits).
+    - 16-bit TIFF is lossless, keeps every ID in 0..65535, and preserves exact
+      mask boundaries/areas. ID 0 is the background; non-zero = instance ID.
+
+    The file is re-read after writing to guarantee that the stored IDs are
+    bit-exact (no silent 8-bit/JPEG conversion by OpenCV).
+    """
+    path = Path(path)
+    if path.suffix.lower() not in {".tif", ".tiff"}:
+        raise ValueError(f"Instance ID maps must be written as .tif/.tiff, got: {path}")
+
+    arr = np.asarray(id_map)
+    if arr.ndim != 2:
+        raise ValueError(f"Expected a 2D instance ID map, got shape {arr.shape}")
+    if not np.issubdtype(arr.dtype, np.integer):
+        raise TypeError(f"Expected an integer instance ID map, got dtype {arr.dtype}")
+    if arr.size:
+        vmin, vmax = int(arr.min()), int(arr.max())
+        if vmin < 0 or vmax > np.iinfo(np.uint16).max:
+            raise ValueError(f"Instance IDs must be in 0..65535, got {vmin}..{vmax}")
+
+    arr16 = arr.astype(np.uint16, copy=False)
+    # IMWRITE_TIFF_COMPRESSION=8 is lossless Deflate compression.
+    ok = cv2.imwrite(str(path), arr16, [cv2.IMWRITE_TIFF_COMPRESSION, 8])
+    if not ok:
+        raise IOError(f"Failed to write instance ID map: {path}")
+
+    saved = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    if (saved is None or saved.dtype != np.uint16 or saved.shape != arr16.shape
+            or not np.array_equal(saved, arr16)):
+        raise IOError(f"TIFF verification failed (expected exact uint16 IDs): {path}")
+
+
+def save_lossless_image(path, image):
+    """Write a non-ID-map output (binary mask / overlay) and fail loudly on error."""
+    path = Path(path)
+    if not cv2.imwrite(str(path), image):
+        raise IOError(f"Failed to write image: {path}")
+
 
 def main():
     parser = argparse.ArgumentParser(description="Master Pipeline: FrontVeg + SAM3")
@@ -101,8 +149,10 @@ def main():
                             print(f"    ! Invalid image format (not RGB): {img_p.name}")
                             continue
                         
-                        # Get FrontVeg Mask (Mask1)
-                        fv_mask_p = output_root / "temp_frontveg" / "masks" / subdir.name / img_p.name
+                        # Get FrontVeg Mask (Mask1). pipeline.py now writes temporary
+                        # masks as lossless PNG regardless of the input extension.
+                        fv_mask_p = (output_root / "temp_frontveg" / "masks" / subdir.name
+                                     / make_output_filename(img_p.name, ".png"))
                         if not fv_mask_p.exists(): 
                             print(f"    ! FrontVeg mask not found: {fv_mask_p.name}")
                             continue
@@ -121,7 +171,9 @@ def main():
                         id_map_raw, _ = sam3_tiler.process(pil_img, prompt=args.sam3_prompt)
                         if id_map_raw is None: 
                             print(f"    ! SAM3 found nothing for {img_p.name}, generating blank outputs.")
-                            id_map_raw = np.zeros(rgb_np.shape[:2], dtype=np.int32)
+                            # uint16 everywhere so the blank ID map has the same type as
+                            # the SAM3 output and final map.
+                            id_map_raw = np.zeros(rgb_np.shape[:2], dtype=np.uint16)
                         
                         # Get SAM3 binary mask directly from instance ID map
                         sam3_binary = (id_map_raw > 0).astype(np.uint8) * 255
@@ -148,19 +200,26 @@ def main():
                         
                         for d in paths.values(): d.mkdir(parents=True, exist_ok=True)
 
-                        # Convert CR3/RAW filenames to PNG for output (OpenCV can't write RAW formats)
-                        output_filename = convert_output_filename(img_p.name, target_format="png")
+                        # Output names use forced extensions independent of the input
+                        # extension: .tif for instance ID maps, .png for binary masks
+                        # and overlays (lossless).
+                        output_stem = Path(img_p.name).stem
+                        id_map_filename = f"{output_stem}.tif"
+                        image_filename = f"{output_stem}.png"
 
-                        cv2.imwrite(str(paths["sam3_only_overlay"] / output_filename), colored_sam3_only_overlay)
-                        cv2.imwrite(str(paths["sam3_id_maps"] / output_filename), id_map_raw.astype(np.uint16))
-                        # Save pure binary SAM3 mask (0 or 255)
-                        cv2.imwrite(str(paths["sam3_binary"] / output_filename), sam3_binary)
+                        # Visualizations / binary masks: lossless PNG (a .jpg output
+                        # would make binary mask edges lossy).
+                        save_lossless_image(paths["sam3_only_overlay"] / image_filename, colored_sam3_only_overlay)
+                        save_lossless_image(paths["sam3_binary"] / image_filename, sam3_binary)
+                        save_lossless_image(paths["sam3_overlay_finalmask"] / image_filename, colored_overlay)
+                        save_lossless_image(paths["masks"] / image_filename, final_mask)
+                        save_lossless_image(paths["colored_finalid_on_input_rgb"] / image_filename, colored_finalid_overlay_rgb)
 
-                        cv2.imwrite(str(paths["sam3_overlay_finalmask"] / output_filename), colored_overlay)
-                        cv2.imwrite(str(paths["masks"] / output_filename), final_mask)
-                        cv2.imwrite(str(paths["id_maps"] / output_filename), final_id_map.astype(np.uint8))
-                        cv2.imwrite(str(paths["colored_finalid_on_input_rgb"] / output_filename), colored_finalid_overlay_rgb)
-                        # cv2.imwrite(str(paths["rgb_cutout"] / output_filename), cv2.cvtColor(final_rgb_cutout, cv2.COLOR_RGB2BGR))
+                        # Instance ID maps: 16-bit lossless TIFF. Never cast final_id_map
+                        # to uint8 (IDs >255 wraparound) and never write them as JPEG.
+                        save_instance_id_map(paths["sam3_id_maps"] / id_map_filename, id_map_raw)
+                        save_instance_id_map(paths["id_maps"] / id_map_filename, final_id_map)
+                        # cv2.imwrite(str(paths["rgb_cutout"] / image_filename), cv2.cvtColor(final_rgb_cutout, cv2.COLOR_RGB2BGR))
                         
                         
                     except Exception as e:
